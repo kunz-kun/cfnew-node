@@ -3,6 +3,7 @@ const http = require('http');
 const net = require('net');
 const os = require('os');
 const path = require('path');
+const AdmZip = require('adm-zip');
 const { spawn, spawnSync } = require('child_process');
 
 function envValue(...names) {
@@ -75,7 +76,7 @@ async function ensureBinary(config) {
     throw new Error('找不到 Xray-core；请设置 XHTTP_BINARY，或开启 XHTTP_AUTO_DOWNLOAD');
   }
 
-  const dir = path.join(os.tmpdir(), `cfnew-xray-${process.arch}`);
+  const dir = config.cacheDir || path.join(os.tmpdir(), `cfnew-xray-${process.arch}`);
   const target = path.join(dir, 'xray');
   if (fs.existsSync(target)) return target;
   fs.mkdirSync(dir, { recursive: true });
@@ -83,17 +84,12 @@ async function ensureBinary(config) {
   const url = config.downloadUrl || `https://github.com/XTLS/Xray-core/releases/latest/download/${asset}`;
   const response = await fetch(url, { signal: AbortSignal.timeout(60000) });
   if (!response.ok) throw new Error(`Xray 下载失败：HTTP ${response.status}`);
-  const archive = path.join(dir, 'xray.zip');
-  fs.writeFileSync(archive, Buffer.from(await response.arrayBuffer()));
-  const extracted = spawnSync('unzip', ['-p', archive, 'xray'], {
-    encoding: null,
-    maxBuffer: 128 * 1024 * 1024,
-  });
-  if (extracted.error) throw extracted.error;
-  if (extracted.status !== 0 || !extracted.stdout?.length) {
-    throw new Error('解压 Xray 失败；请确认部署环境安装了 unzip');
-  }
-  fs.writeFileSync(target, extracted.stdout, { mode: 0o755 });
+  const zip = new AdmZip(Buffer.from(await response.arrayBuffer()));
+  const entry = zip.getEntry('xray');
+  if (!entry || entry.isDirectory) throw new Error('Xray 压缩包中没有可执行文件 xray');
+  const extracted = entry.getData();
+  if (!extracted.length) throw new Error('Xray 压缩包中的 xray 文件为空');
+  fs.writeFileSync(target, extracted, { mode: 0o755 });
   fs.chmodSync(target, 0o755);
   return target;
 }
@@ -175,4 +171,4 @@ function proxyRequest(req, res, port) {
   req.pipe(upstream);
 }
 
-module.exports = { loadConfig, buildXrayConfig, start, matchesPath, proxyRequest };
+module.exports = { loadConfig, buildXrayConfig, ensureBinary, start, matchesPath, proxyRequest };

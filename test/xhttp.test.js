@@ -1,4 +1,5 @@
 const assert = require('node:assert/strict');
+const AdmZip = require('adm-zip');
 const fs = require('node:fs');
 const http = require('node:http');
 const net = require('node:net');
@@ -9,6 +10,30 @@ const test = require('node:test');
 const xhttp = require('../xhttp');
 
 const uuid = '12345678-1234-1234-1234-123456789abc';
+
+test('downloads and extracts Xray in memory without a system unzip executable', async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cfnew-test-xray-download-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+
+  const expected = Buffer.from('fake-xray-binary');
+  const archive = new AdmZip();
+  archive.addFile('xray', expected);
+  const originalFetch = global.fetch;
+  global.fetch = async () => ({
+    ok: true,
+    arrayBuffer: async () => archive.toBuffer(),
+  });
+  t.after(() => { global.fetch = originalFetch; });
+
+  const binary = await xhttp.ensureBinary({
+    autoDownload: true,
+    binary: '',
+    cacheDir: dir,
+    downloadUrl: 'https://example.test/xray.zip',
+  });
+  assert.equal(fs.readFileSync(binary).toString(), expected.toString());
+  assert.ok(fs.statSync(binary).mode & 0o111, 'downloaded Xray should be executable');
+});
 
 test('builds a VLESS XHTTP inbound for Xray-core', () => {
   const config = xhttp.buildXrayConfig(uuid, 12345, {
