@@ -35,6 +35,43 @@ test('downloads and extracts Xray in memory without a system unzip executable', 
   assert.ok(fs.statSync(binary).mode & 0o111, 'downloaded Xray should be executable');
 });
 
+test('makes a cached Xray binary executable before starting it', async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cfnew-test-xray-mode-'));
+  const binary = path.join(dir, 'xray');
+  fs.writeFileSync(binary, `#!/usr/bin/env node
+const fs = require('node:fs');
+const http = require('node:http');
+const configPath = process.argv[process.argv.indexOf('-c') + 1];
+const config = JSON.parse(fs.readFileSync(configPath, 'utf8'));
+http.createServer((req, res) => res.end('ok')).listen(config.inbounds[0].port, '127.0.0.1');
+`);
+  fs.chmodSync(binary, 0o600);
+
+  let child;
+  t.after(async () => {
+    if (child && child.exitCode === null && child.signalCode === null) {
+      child.kill('SIGTERM');
+      await new Promise((resolve) => child.once('exit', resolve));
+    }
+  fs.rmSync(dir, { recursive: true, force: true });
+  });
+
+  const started = await xhttp.start(uuid, {
+    binary,
+    path: '/xhttp',
+    mode: 'auto',
+  });
+  child = started.child;
+  assert.ok(fs.statSync(binary).mode & 0o111, 'Xray should be executable before spawn');
+
+  const connected = await new Promise((resolve) => {
+    const socket = net.createConnection({ host: '127.0.0.1', port: started.port });
+    socket.once('connect', () => { socket.destroy(); resolve(true); });
+    socket.once('error', () => resolve(false));
+  });
+  assert.equal(connected, true, 'Xray process should start and listen');
+});
+
 test('builds a VLESS XHTTP inbound for Xray-core', () => {
   const config = xhttp.buildXrayConfig(uuid, 12345, {
     path: '/transport',

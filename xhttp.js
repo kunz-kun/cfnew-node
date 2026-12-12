@@ -77,8 +77,8 @@ async function ensureBinary(config) {
   }
 
   const dir = config.cacheDir || path.join(os.tmpdir(), `cfnew-xray-${process.arch}`);
-  const target = path.join(dir, 'xray');
-  if (fs.existsSync(target)) return target;
+  const binPath = path.join(dir, 'xray');
+  if (fs.existsSync(binPath)) return binPath;
   fs.mkdirSync(dir, { recursive: true });
   const asset = releaseAsset();
   const url = config.downloadUrl || `https://github.com/XTLS/Xray-core/releases/latest/download/${asset}`;
@@ -89,9 +89,9 @@ async function ensureBinary(config) {
   if (!entry || entry.isDirectory) throw new Error('Xray 压缩包中没有可执行文件 xray');
   const extracted = entry.getData();
   if (!extracted.length) throw new Error('Xray 压缩包中的 xray 文件为空');
-  fs.writeFileSync(target, extracted, { mode: 0o755 });
-  fs.chmodSync(target, 0o755);
-  return target;
+  fs.writeFileSync(binPath, extracted, { mode: 0o755 });
+  fs.chmodSync(binPath, 0o755);
+  return binPath;
 }
 
 function freePort() {
@@ -114,13 +114,14 @@ function isListening(port) {
 }
 
 async function start(uuid, config) {
-  const binary = await ensureBinary(config);
+  const binPath = await ensureBinary(config);
+  fs.chmodSync(binPath, 0o755);
   const port = await freePort();
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cfnew-xhttp-'));
   const configPath = path.join(dir, 'config.json');
   fs.writeFileSync(configPath, JSON.stringify(buildXrayConfig(uuid, port, config)));
 
-  const child = spawn(binary, ['run', '-c', configPath], { stdio: 'inherit' });
+  const child = spawn(binPath, ['run', '-c', configPath], { stdio: 'inherit' });
   child.once('exit', () => fs.rmSync(dir, { recursive: true, force: true }));
   await new Promise((resolve, reject) => {
     child.once('spawn', resolve);
