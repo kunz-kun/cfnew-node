@@ -23,10 +23,14 @@ const WS_PATH = process.env.WS_PATH || '/';
 const EARLY_DATA = 2048;
 
 const { buildNodes } = require('./preferred');
+const hy2 = require('./hy2');
+const HY2_CONFIG = hy2.loadConfig(UUID);
+let HY2_NODE = null;
 
 // ---------- 订阅格式 ----------
 
 function vlessLink(n, host) {
+  if (n.kind === 'hy2') return hy2.hy2Link(n);
   const q = n.tls
     ? { encryption: 'none', security: 'tls', sni: host, fp: 'chrome', type: 'ws', host, path: `${WS_PATH}?ed=${EARLY_DATA}` }
     : { encryption: 'none', security: 'none', type: 'ws', host, path: `${WS_PATH}?ed=${EARLY_DATA}` };
@@ -36,7 +40,10 @@ function vlessLink(n, host) {
 
 function clashConfig(nodes, host) {
   const j = JSON.stringify;
-  const proxies = nodes.map((n) => `  - ${j({
+  const proxies = nodes.map((n) => `  - ${j(n.kind === 'hy2' ? {
+    name: n.name, type: 'hysteria2', server: n.server, port: n.port, password: n.password,
+    sni: n.sni, 'skip-cert-verify': n.insecure, udp: true,
+  } : {
     name: n.name, type: 'vless', server: n.server, port: n.port, uuid: UUID, udp: true,
     ...(n.tls ? { tls: true, servername: host, 'client-fingerprint': 'chrome' } : { tls: false }), network: 'ws',
     'ws-opts': { path: WS_PATH, headers: { Host: host }, 'max-early-data': EARLY_DATA, 'early-data-header-name': 'Sec-WebSocket-Protocol' },
@@ -68,11 +75,14 @@ rules:
 }
 
 function singboxConfig(nodes, host) {
-  const outbounds = nodes.map((n) => ({
+  const outbounds = nodes.map((n) => n.kind === 'hy2' ? {
+    type: 'hysteria2', tag: n.name, server: n.server, server_port: n.port, password: n.password,
+    tls: { enabled: true, server_name: n.sni, insecure: n.insecure },
+  } : {
     type: 'vless', tag: n.name, server: n.server, server_port: n.port, uuid: UUID,
     ...(n.tls ? { tls: { enabled: true, server_name: host, utls: { enabled: true, fingerprint: 'chrome' } } } : {}),
     transport: { type: 'ws', path: WS_PATH, headers: { Host: host }, max_early_data: EARLY_DATA, early_data_header_name: 'Sec-WebSocket-Protocol' },
-  }));
+  });
   const tags = nodes.map((n) => n.name);
   const rs = (tag, repo) => ({ tag, type: 'remote', format: 'binary', url: `https://raw.githubusercontent.com/SagerNet/${repo}/rule-set/${tag}.srs`, download_detour: '节点选择' });
   return JSON.stringify({
@@ -145,6 +155,10 @@ const server = http.createServer(async (req, res) => {
   }
   if (url.pathname === `/${UUID}/sub`) {
     const nodes = await buildNodes(host);
+    if (HY2_CONFIG.enabled) {
+      HY2_NODE = hy2.buildNode(HY2_CONFIG, host);
+      if (HY2_NODE) nodes.push(HY2_NODE);
+    }
     if (!nodes.length) nodes.push({ name: '所有节点获取失败', server: '127.0.0.1', port: 80, tls: false });
     const fmt = pickFormat(url);
     const headers = { 'cache-control': 'no-store, no-cache, must-revalidate, max-age=0', 'profile-update-interval': '6' };
@@ -275,6 +289,16 @@ function handleVless(ws, early) {
   else ws.once('message', (m) => start(Buffer.from(m)));
 }
 
-server.listen(PORT, '0.0.0.0', () => {
+server.listen(PORT, '0.0.0.0', async () => {
   console.log(`listening on ${PORT}, ws ${WS_PATH}`);
+  if (HY2_CONFIG.enabled) {
+    const host = HY2_CONFIG.host || process.env.SUB_HOST || 'localhost';
+    HY2_NODE = hy2.buildNode(HY2_CONFIG, host);
+    try {
+      await hy2.start(HY2_CONFIG, host);
+    } catch (error) {
+      console.error(error.message);
+      HY2_NODE = null;
+    }
+  }
 });

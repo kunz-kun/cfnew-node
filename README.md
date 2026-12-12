@@ -48,6 +48,15 @@
 | `yxby` | 填 `yes` 关掉优选，只留原生地址 |
 | `SUB_HOST` | 订阅里写的域名，默认从请求头里取 |
 | `WS_PATH` | WebSocket 路径，默认 `/` |
+| `HY2_ENABLED` | 填 `yes` 启用 Hysteria2 入站节点，默认关 |
+| `HY2_PORT` | HY2 UDP 端口，默认 `8443` |
+| `HY2_PASSWORD` | HY2 密码，默认使用 UUID |
+| `HY2_HOST` | 订阅里的 HY2 服务地址，默认使用请求域名 |
+| `HY2_INSECURE` | 订阅里是否允许自签名证书，默认 `yes` |
+| `HY2_CERT` `HY2_KEY` | 可选，指定正式 TLS 证书和私钥；不填则自动生成临时自签名证书 |
+| `HY2_BINARY` | 可选，指定 Hysteria2 可执行文件路径 |
+| `HY2_DOWNLOAD_URL` | 可选，指定二进制下载地址 |
+| `HY2_AUTO_DOWNLOAD` | 找不到二进制时是否自动下载，默认 `yes` |
 
 别用 `HOST` 这个名字。Enzonic 会把它设成监听地址 `0.0.0.0`，自己加同名变量也盖不住。我第一次就是这样拿到一份全是 `0.0.0.0` 的订阅。
 
