@@ -1,0 +1,147 @@
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const http = require('node:http');
+const net = require('node:net');
+const os = require('node:os');
+const path = require('node:path');
+const { spawn } = require('node:child_process');
+const test = require('node:test');
+const xhttp = require('../xhttp');
+
+const uuid = '12345678-1234-1234-1234-123456789abc';
+
+test('builds a VLESS XHTTP inbound for Xray-core', () => {
+  const config = xhttp.buildXrayConfig(uuid, 12345, {
+    path: '/transport',
+    mode: 'stream-one',
+  });
+  assert.equal(config.inbounds[0].protocol, 'vless');
+  assert.equal(config.inbounds[0].settings.clients[0].id, uuid);
+  assert.equal(config.inbounds[0].streamSettings.network, 'xhttp');
+  assert.deepEqual(config.inbounds[0].streamSettings.xhttpSettings, {
+    path: '/transport',
+    mode: 'stream-one',
+  });
+});
+
+test('matches only the configured XHTTP path and its subpaths', () => {
+  assert.equal(xhttp.matchesPath('/xhttp', '/xhttp'), true);
+  assert.equal(xhttp.matchesPath('/xhttp/session', '/xhttp'), true);
+  assert.equal(xhttp.matchesPath('/xhttp-other', '/xhttp'), false);
+  assert.equal(xhttp.matchesPath('/healthz', '/xhttp'), false);
+});
+
+test('forwards streamed HTTP requests and responses to Xray-core', async (t) => {
+  const upstream = http.createServer((req, res) => {
+    assert.equal(req.url, '/xhttp?session=1');
+    assert.equal(req.headers.host, 'example.com');
+    req.pipe(res);
+  });
+  await new Promise((resolve) => upstream.listen(0, '127.0.0.1', resolve));
+  t.after(() => upstream.close());
+
+  const front = http.createServer((req, res) => xhttp.proxyRequest(req, res, upstream.address().port));
+  await new Promise((resolve) => front.listen(0, '127.0.0.1', resolve));
+  t.after(() => front.close());
+
+  const body = await new Promise((resolve, reject) => {
+    const request = http.request({
+      host: '127.0.0.1',
+      port: front.address().port,
+      path: '/xhttp?session=1',
+      method: 'POST',
+      headers: { host: 'example.com' },
+    }, (response) => {
+      const chunks = [];
+      response.on('data', (chunk) => chunks.push(chunk));
+      response.on('end', () => resolve(Buffer.concat(chunks).toString()));
+    });
+    request.on('error', reject);
+    request.end('stream-payload');
+  });
+  assert.equal(body, 'stream-payload');
+});
+
+test('rejects invalid XHTTP mode and path values', () => {
+  const oldPath = process.env.XHTTP_PATH;
+  const oldMode = process.env.XHTTP_MODE;
+  try {
+    process.env.XHTTP_PATH = '/valid?no';
+    assert.throws(() => xhttp.loadConfig(), /XHTTP_PATH/);
+    process.env.XHTTP_PATH = '/valid';
+    process.env.XHTTP_MODE = 'invalid';
+    assert.throws(() => xhttp.loadConfig(), /XHTTP_MODE/);
+  } finally {
+    if (oldPath === undefined) delete process.env.XHTTP_PATH;
+    else process.env.XHTTP_PATH = oldPath;
+    if (oldMode === undefined) delete process.env.XHTTP_MODE;
+    else process.env.XHTTP_MODE = oldMode;
+  }
+});
+
+test('serves VLESS XHTTP links in all subscription formats', async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cfnew-test-xray-'));
+  const binary = path.join(dir, 'fake-xray');
+  fs.writeFileSync(binary, `#!/usr/bin/env node
+const fs = require('node:fs');
+const http = require('node:http');
+const config = JSON.parse(fs.readFileSync(process.argv[4], 'utf8'));
+http.createServer((req, res) => req.pipe(res)).listen(config.inbounds[0].port, '127.0.0.1');
+`);
+  fs.chmodSync(binary, 0o755);
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+
+  const portServer = net.createServer();
+  await new Promise((resolve) => portServer.listen(0, '127.0.0.1', resolve));
+  const port = portServer.address().port;
+  await new Promise((resolve) => portServer.close(resolve));
+
+  const app = spawn(process.execPath, [path.join(__dirname, '..', 'server.js')], {
+    env: {
+      ...process.env,
+      u: uuid,
+      PORT: String(port),
+      SUB_HOST: 'example.com',
+      yxby: 'yes',
+      XHTTP_BINARY: binary,
+      XHTTP_PATH: '/xhttp',
+      XHTTP_MODE: 'auto',
+    },
+    stdio: 'ignore',
+  });
+  t.after(async () => {
+    if (app.exitCode === null) {
+      app.kill('SIGTERM');
+      await new Promise((resolve) => app.once('exit', resolve));
+    }
+  });
+
+  const base = `http://127.0.0.1:${port}/${uuid}/sub`;
+  let ready = false;
+  for (let attempt = 0; attempt < 50; attempt += 1) {
+    if (app.exitCode !== null) break;
+    try {
+      ready = (await fetch(`http://127.0.0.1:${port}/healthz`)).ok;
+      if (ready) break;
+    } catch {}
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  assert.equal(ready, true, 'server should start with the local Xray process');
+
+  const headers = { 'x-forwarded-host': 'example.com' };
+  const raw = await (await fetch(`${base}?target=raw`, { headers })).text();
+  assert.match(raw, /vless:\/\/12345678-1234-1234-1234-123456789abc@example\.com:443/);
+  assert.match(raw, /type=xhttp/);
+  assert.match(raw, /mode=auto/);
+
+  const clash = await (await fetch(`${base}?target=clash`, { headers })).text();
+  assert.match(clash, /network":"xhttp"/);
+  assert.match(clash, /xhttp-opts/);
+  assert.match(clash, /"host":"example\.com"/);
+
+  const singbox = JSON.parse(await (await fetch(`${base}?target=singbox`, { headers })).text());
+  const node = singbox.outbounds.find((outbound) => outbound.tag === '原生地址-01');
+  assert.equal(node.transport.type, 'xhttp');
+  assert.equal(node.transport.host, 'example.com');
+  assert.equal(node.transport.path, '/xhttp');
+});

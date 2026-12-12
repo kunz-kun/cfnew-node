@@ -1,10 +1,14 @@
 {
   "name": "cfnew-node",
   "version": "1.0.0",
-  "description": "用 Node.js 跑的 VLESS 节点，订阅和优选沿用 CFnew",
+  "description": "用 Node.js 和 Xray-core 跑 VLESS + XHTTP，订阅和优选沿用 CFnew",
   "main": "server.js",
   "type": "commonjs",
-  "engines": { "node": ">=18" },
-  "scripts": { "start": "node server.js" },
-  "dependencies": { "ws": "^8.18.0" }
+  "engines": {
+    "node": ">=18"
+  },
+  "scripts": {
+    "start": "node server.js",
+    "test": "node --test"
+  }
 }

@@ -1,16 +1,16 @@
 # cfnew-node
 
-一个 Node 进程，只依赖 `ws`，跑 VLESS + WS。订阅格式和优选地址跟 CFnew 面板一个路子，变量名也一样。
+一个 Node 服务，通过 Xray-core 提供 VLESS + XHTTP。订阅格式和优选地址跟 CFnew 面板一个路子，变量名也一样。
 
-我是在 Enzonic Deploy 的免费档上搭的。平台给 HTTPS 和 `<项目名>.enzonic.dev` 域名，前面就是 Cloudflare，所以优选 IP 直接能用。
+Node 负责订阅和健康检查；Xray-core 负责实际的 VLESS/XHTTP 连接。客户端通过平台提供的 HTTPS 域名连接，Node 再把 XHTTP 请求流转发到本机 Xray。
 
 ## 部署
 
 1. 把仓库打成 zip，或者整个文件夹拖进 New project 的 Upload 页。平台会认出 Node.js Server，启动命令是 `node server.js`。
 2. 环境变量加一个 `u`，值是你的 UUID，在终端执行 `uuidgen` 就能生成一个。
-3. 起个项目名，部署。
+3. 部署时需允许程序启动 Xray-core 子进程和下载/执行 Linux 二进制；默认会自动下载 Xray-core。也可以自行提供 `xray` 二进制。
 
-别的平台只要能跑 `npm start`、给 HTTPS 域名、支持 WebSocket，做法一样。端口读平台注入的 `PORT`，没有就用 3000。
+平台需要提供 HTTPS 域名，并支持将 HTTPS 请求体和长连接流式转发给 Node 服务。端口读平台注入的 `PORT`，没有就用 3000。平台不需要开放 UDP 或支持 WebSocket。
 
 ## 订阅
 
@@ -20,7 +20,7 @@
 - 后面加 `?target=clash`：Clash Verge、FlClash 这类 mihomo 客户端用，带「自动选择」分组
 - 后面加 `?target=singbox`：sing-box 用
 
-节点路径是 `/?ed=2048`，开了 early data。
+传输协议是 VLESS + XHTTP，默认路径为 `/xhttp`，模式为 `auto`。客户端需要支持 XHTTP。
 
 ## 优选地址
 
@@ -44,35 +44,23 @@
 | `epd` `epi` `egi` | 优选域名、优选 IP、在线优选列表三个开关，默认开，填 `no` 关 |
 | `ipv4` `ipv6` | 微测优选 IP 里要不要 IPv4、IPv6，默认都要 |
 | `ispMobile` `ispUnicom` `ispTelecom` | 微测优选 IP 里要不要移动、联通、电信，默认都要 |
-| `dkby` | 默认 `yes`。填 `no` 会多出 80 这类明文端口的节点 |
 | `yxby` | 填 `yes` 关掉优选，只留原生地址 |
 | `SUB_HOST` | 订阅里写的域名，默认从请求头里取 |
-| `WS_PATH` | WebSocket 路径，默认 `/` |
-| `HY2_ENABLED` | 填 `yes` 启用 Hysteria2 入站节点，默认关 |
-| `HY2_PORT` | HY2 UDP 端口，默认 `8443` |
-| `HY2_PASSWORD` | HY2 密码，默认使用 UUID |
-| `HY2_HOST` | 订阅里的 HY2 服务地址，默认使用请求域名 |
-| `HY2_INSECURE` | 订阅里是否允许自签名证书，默认 `yes` |
-| `HY2_CERT` `HY2_KEY` | 可选，指定正式 TLS 证书和私钥；不填则自动生成临时自签名证书 |
-| `HY2_BINARY` | 可选，指定 Hysteria2 可执行文件路径 |
-| `HY2_DOWNLOAD_URL` | 可选，指定二进制下载地址 |
-| `HY2_AUTO_DOWNLOAD` | 找不到二进制时是否自动下载，默认 `yes` |
+| `XHTTP_PATH` | XHTTP 路径，默认 `/xhttp` |
+| `XHTTP_MODE` | XHTTP 模式：`auto`、`packet-up`、`stream-up` 或 `stream-one`，默认 `auto` |
+| `XHTTP_BINARY` | 可选，指定 Xray-core 可执行文件路径；也可将二进制放在项目根目录并命名为 `xray` |
+| `XHTTP_DOWNLOAD_URL` | 可选，指定 Xray-core ZIP 下载地址 |
+| `XHTTP_AUTO_DOWNLOAD` | 找不到 Xray-core 时是否自动下载，默认 `yes` |
 
 别用 `HOST` 这个名字。Enzonic 会把它设成监听地址 `0.0.0.0`，自己加同名变量也盖不住。我第一次就是这样拿到一份全是 `0.0.0.0` 的订阅。
 
-## 测过什么
-
-2026-12-07 部署在 Enzonic Deploy 免费档上，从一台日本 VPS 用 sing-box 1.14.8 拉订阅，每个节点单独测 `generate_204`，39 个 TLS 节点全通。当时明文节点也开着，加上它们一共 78 个，也全通。
-
-出口是美国俄勒冈的 OVH，单线程下 50MB 大约 5MB/s。
-
-Clash 格式只用 mihomo 1.19.34 做过配置检查，没真跑流量。v2rayN、Shadowrocket 没测。
-
 ## 已知限制
 
-- UDP 只转发 53 端口的 DNS，别的 UDP 不转发。
+- 部署平台必须允许启动 Xray-core 子进程；如果平台禁止执行外部二进制或不允许下载，请自行提供 `XHTTP_BINARY`。
+- 部署平台的 HTTPS 反向代理必须支持长连接和请求体流式转发，否则 XHTTP 长连接可能中断。
+- 客户端需要使用支持 VLESS + XHTTP 的较新版本；旧版客户端可能无法连接。
 - 2026 年 12 月部署时，Enzonic 免费档每月 150GB 流量。闲置多久会被停、冷启动要多久，还没测。
-- 2026 年 12 月看 Enzonic 的 [服务条款](https://enzonic.com/terms)，里面写着允许跑代理，但免费机器不许装哪吒探针，也不许把程序改个名字藏起来。
+- 部署前请查看平台的 [服务条款](https://enzonic.com/terms)，确认允许运行代理服务。
 - 换别的平台，先去看它的条款允不允许跑代理。
 
 ## 许可

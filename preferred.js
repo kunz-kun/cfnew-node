@@ -7,7 +7,6 @@ const bundledCatalog = require('./preferred-catalog.json');
 
 const catalogUrl = 'https://raw.githubusercontent.com/byJoey/cfnew-panel/preferred-data/preferred-catalog.json';
 const limits = ['10', '20', '100'];
-const tlsPorts = [443, 2053, 2083, 2087, 2096, 8443];
 const plainPorts = [80, 8080, 8880, 2052, 2082, 2086, 2095];
 
 // CFnew 面板 2026-12-05 清理后保留的 8 个
@@ -41,7 +40,6 @@ function loadConfig() {
     ispMobile: flag(['ispMobile', 'ISPMOBILE', 'ISP_MOBILE'], true),
     ispUnicom: flag(['ispUnicom', 'ISPUNICOM', 'ISP_UNICOM'], true),
     ispTelecom: flag(['ispTelecom', 'ISPTELECOM', 'ISP_TELECOM'], true),
-    dkby: flag(['dkby', 'DKBY'], true),    // 默认只出 TLS 节点，填 no 才带明文
     yxby: flag(['yxby', 'YXBY'], false),   // 关掉优选，只留原生地址
   };
 }
@@ -172,16 +170,14 @@ function namer() {
   };
 }
 
-// 每个地址展开成具体节点：带端口按端口判断 TLS；不带端口出 443 TLS，dkby=no 时再加 80 明文
-function expand(items, cfg, name, out, seen) {
+// XHTTP 入口只通过 HTTPS 连接，因此不生成明文端口节点。
+function expand(items, name, out, seen) {
   for (const item of items) {
     const variants = [];
     if (item.port) {
-      if (plainPorts.includes(item.port)) { if (!cfg.dkby) variants.push({ port: item.port, tls: false }); }
-      else variants.push({ port: item.port, tls: true });
+      if (!plainPorts.includes(item.port)) variants.push({ port: item.port, tls: true });
     } else {
       variants.push({ port: 443, tls: true });
-      if (!cfg.dkby) variants.push({ port: 80, tls: false });
     }
     for (const v of variants) {
       const host = String(item.ip).replace(/^\[([^\]]+)\]$/, '$1');
@@ -198,7 +194,7 @@ async function buildNodes(workerHost) {
   const name = namer();
   const out = [];
   const seen = new Set();
-  expand([{ ip: workerHost, native: true }], cfg, name, out, seen);
+  expand([{ ip: workerHost, native: true }], name, out, seen);
   if (cfg.yxby) return out;
 
   if (cfg.yx) {
@@ -206,8 +202,8 @@ async function buildNodes(workerHost) {
       .map((it) => ({ ...it, isp: it.isp || `自定义优选-${it.ip}${it.port ? ':' + it.port : ''}` }));
     const ips = items.filter((it) => net.isIP(it.ip));
     const domains = items.filter((it) => !net.isIP(it.ip)).map((it) => ({ ...it, isp: it.isp || it.ip }));
-    if (cfg.epi) expand(ips, cfg, name, out, seen);
-    if (cfg.epd) expand(domains, cfg, name, out, seen);
+    if (cfg.epi) expand(ips, name, out, seen);
+    if (cfg.epd) expand(domains, name, out, seen);
     return out;
   }
 
@@ -221,10 +217,10 @@ async function buildNodes(workerHost) {
     const domains = sel.domain
       ? snapshot.domains.slice(0, Number(sel.domain)).map((ip) => ({ ip, port: 443 }))
       : directDomains.map((ip) => ({ ip }));
-    expand(domains, cfg, name, out, seen);
+    expand(domains, name, out, seen);
   }
-  if (needIp) expand(selectIps(snapshot, sel.ip, cfg), cfg, name, out, seen);
-  if (online.length) expand(online, cfg, name, out, seen);
+  if (needIp) expand(selectIps(snapshot, sel.ip, cfg), name, out, seen);
+  if (online.length) expand(online, name, out, seen);
   return out;
 }
 
