@@ -70,13 +70,16 @@ function findBinary(config) {
 }
 
 async function ensureBinary(config) {
+  const projectDir = config.projectDir || process.cwd();
+  const bundledBinary = path.join(projectDir, 'bin', 'xray');
+  if (fs.existsSync(bundledBinary)) return bundledBinary;
+
   const found = findBinary(config);
   if (found) return found;
   if (!config.autoDownload) {
     throw new Error('找不到 Xray-core；请设置 XHTTP_BINARY，或开启 XHTTP_AUTO_DOWNLOAD');
   }
 
-  const projectDir = config.projectDir || process.cwd();
   const dir = path.join(projectDir, '.bin', `cfnew-xray-${process.arch}`);
   const binPath = path.join(dir, 'xray');
   if (fs.existsSync(binPath)) return binPath;
@@ -116,7 +119,8 @@ function isListening(port) {
 
 async function start(uuid, config) {
   const binPath = await ensureBinary(config);
-  fs.chmodSync(binPath, 0o755);
+  const bundledBinary = path.join(config.projectDir || process.cwd(), 'bin', 'xray');
+  if (binPath !== bundledBinary) fs.chmodSync(binPath, 0o755);
   const port = await freePort();
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cfnew-xhttp-'));
   const configPath = path.join(dir, 'config.json');

@@ -11,6 +11,28 @@ const xhttp = require('../xhttp');
 
 const uuid = '12345678-1234-1234-1234-123456789abc';
 
+test('prefers the project bin/xray without creating a cache or downloading', async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cfnew-test-bundled-xray-'));
+  const binDir = path.join(dir, 'bin');
+  fs.mkdirSync(binDir);
+  const bundledBinary = path.join(binDir, 'xray');
+  fs.writeFileSync(bundledBinary, 'bundled xray');
+  fs.chmodSync(bundledBinary, 0o755);
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+
+  const originalFetch = global.fetch;
+  global.fetch = async () => { throw new Error('should not download when bundled Xray exists'); };
+  t.after(() => { global.fetch = originalFetch; });
+
+  const binary = await xhttp.ensureBinary({
+    autoDownload: true,
+    binary: '/an/alternate/xray',
+    projectDir: dir,
+  });
+  assert.equal(binary, bundledBinary);
+  assert.equal(fs.existsSync(path.join(dir, '.bin')), false);
+});
+
 test('downloads and extracts Xray in memory without a system unzip executable', async (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cfnew-test-xray-download-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
@@ -59,6 +81,7 @@ http.createServer((req, res) => res.end('ok')).listen(config.inbounds[0].port, '
 
   const started = await xhttp.start(uuid, {
     binary,
+    projectDir: dir,
     path: '/xhttp',
     mode: 'auto',
   });
@@ -170,6 +193,7 @@ http.createServer((req, res) => req.pipe(res)).listen(config.inbounds[0].port, '
       XHTTP_PATH: '/xhttp',
       XHTTP_MODE: 'auto',
     },
+    cwd: dir,
     stdio: 'ignore',
   });
   t.after(async () => {
