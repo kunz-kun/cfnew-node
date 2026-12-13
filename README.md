@@ -8,7 +8,7 @@ Node 负责订阅和健康检查；Xray-core 负责实际的 VLESS/XHTTP 连接�
 
 1. 把仓库打成 zip，或者整个文件夹拖进 New project 的 Upload 页。平台会认出 Node.js Server，启动命令是 `node server.js`。
 2. 环境变量加一个 `u`，值是你的 UUID，在终端执行 `uuidgen` 就能生成一个。
-3. 部署时需允许程序启动 Xray-core 子进程和下载/执行 Linux 二进制；默认会自动下载 Xray-core。也可以自行提供 `xray` 二进制。
+3. 部署时需允许程序启动 Xray-core 子进程和下载/执行 Linux 二进制；默认会自动下载 Xray-core 到项目目录下的 `.bin/cfnew-xray-<架构>/`。也可以自行提供 `xray` 二进制。
 
 平台需要提供 HTTPS 域名，并支持将 HTTPS 请求体和长连接流式转发给 Node 服务。端口读平台注入的 `PORT`，没有就用 3000。平台不需要开放 UDP 或支持 WebSocket。
 

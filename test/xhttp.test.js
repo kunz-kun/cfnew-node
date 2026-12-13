@@ -28,9 +28,10 @@ test('downloads and extracts Xray in memory without a system unzip executable', 
   const binary = await xhttp.ensureBinary({
     autoDownload: true,
     binary: '',
-    cacheDir: dir,
     downloadUrl: 'https://example.test/xray.zip',
+    projectDir: dir,
   });
+  assert.equal(binary, path.join(dir, '.bin', `cfnew-xray-${process.arch}`, 'xray'));
   assert.equal(fs.readFileSync(binary).toString(), expected.toString());
   assert.ok(fs.statSync(binary).mode & 0o111, 'downloaded Xray should be executable');
 });

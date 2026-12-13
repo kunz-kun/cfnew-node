@@ -76,7 +76,8 @@ async function ensureBinary(config) {
     throw new Error('找不到 Xray-core；请设置 XHTTP_BINARY，或开启 XHTTP_AUTO_DOWNLOAD');
   }
 
-  const dir = config.cacheDir || path.join(os.tmpdir(), `cfnew-xray-${process.arch}`);
+  const projectDir = config.projectDir || process.cwd();
+  const dir = path.join(projectDir, '.bin', `cfnew-xray-${process.arch}`);
   const binPath = path.join(dir, 'xray');
   if (fs.existsSync(binPath)) return binPath;
   fs.mkdirSync(dir, { recursive: true });
